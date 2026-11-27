@@ -113,6 +113,7 @@
 	" 'Load layout   C-r' 'C-r' {load-layout}" \
 	" 'Float layer   U' 'U' {toggle-float-layer}" \
 	" 'Pin float     =' '=' {pin-pane}" \
+	" 'Stage         M-s' 'M-s' {select-layout stage}" \
 	" 'Upgrade server' '' {upgrade-server}"
 #define DEFAULT_CHEATSHEET_ALERTS \
 	" 'Bell = other window sound+notify' '' {}" \
@@ -440,6 +441,7 @@ key_bindings_init(void)
 		"bind -N 'Toggle floating scratch pane' u { toggle-scratch }",
 		"bind -N 'Toggle floating pane layer' U { toggle-float-layer }",
 		"bind -N 'Pin or unpin floating pane' = { pin-pane }",
+		"bind -N 'Select stage layout' M-s { select-layout stage }",
 		"bind -N 'Save session layouts' C-s { save-layout }",
 		"bind -N 'Load session layouts' C-r { load-layout }",
 		"bind -N 'Hint-jump URLs and paths' F { copy-mode ; send -X hint ; command-prompt -p'hint:' { send -X hint-select -- '%%' } }",
@@ -523,6 +525,7 @@ key_bindings_init(void)
 		"bind -N 'Select the tiled layout' M-5 { select-layout tiled }",
 		"bind -N 'Set the main-horizontal-mirrored layout' M-6 { select-layout main-horizontal-mirrored }",
 		"bind -N 'Set the main-vertical-mirrored layout' M-7 { select-layout main-vertical-mirrored }",
+		"bind -N 'Set the stage layout' M-8 { select-layout stage }",
 		"bind -N 'Move to the next window with an alert' M-n { next-window -a }",
 		"bind -N 'Rotate through the panes in reverse' M-o { rotate-window -D }",
 		"bind -N 'Move to the previous window with an alert' M-p { previous-window -a }",

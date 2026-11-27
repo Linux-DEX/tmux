@@ -35,6 +35,7 @@ static void	layout_set_main_h_mirrored(struct window *);
 static void	layout_set_main_v(struct window *);
 static void	layout_set_main_v_mirrored(struct window *);
 static void	layout_set_tiled(struct window *);
+static void	layout_set_stage(struct window *);
 
 static const struct {
 	const char	*name;
@@ -47,6 +48,7 @@ static const struct {
 	{ "main-vertical", layout_set_main_v },
 	{ "main-vertical-mirrored", layout_set_main_v_mirrored },
 	{ "tiled", layout_set_tiled },
+	{ "stage", layout_set_stage },
 };
 
 int
@@ -115,6 +117,28 @@ layout_set_previous(struct window *w)
 	}
 
 	return (layout_set_select(w, layout));
+}
+
+int
+layout_set_is_stage(struct window *w)
+{
+	if (w->lastlayout < 0 ||
+	    (u_int)w->lastlayout >= nitems(layout_sets))
+		return (0);
+	return (strcmp(layout_sets[w->lastlayout].name, "stage") == 0);
+}
+
+/*
+ * Re-apply stage so the active tiled pane becomes the large right cell.
+ * Returns 1 if the layout was rebuilt (caller should skip a partial redraw).
+ */
+int
+layout_set_reapply_stage(struct window *w)
+{
+	if (!layout_set_is_stage(w))
+		return (0);
+	layout_sets[w->lastlayout].arrange(w);
+	return (1);
 }
 
 static struct window_pane *
@@ -769,6 +793,110 @@ layout_set_tiled(struct window *w)
 	}
 
 	layout_set_link_floating(w, lcroot);
+	layout_set_fix(w);
+
+	layout_print_cell(w->layout_root, __func__, 1);
+
+	window_resize(w, lcroot->g.sx, lcroot->g.sy, -1, -1);
+	events_fire_window("window-layout-changed", w);
+	server_redraw_window(w);
+}
+
+/*
+ * Stage Manager layout: active tiled pane fills the right (the stage); all
+ * other tiled panes share a narrow left strip (~20% width, live content).
+ * Selecting a strip pane re-runs this via layout_set_reapply_stage.
+ */
+static void
+layout_set_stage(struct window *w)
+{
+	struct window_pane	*wp, *wpmain;
+	struct layout_cell	*lcroot, *lcmain, *lcother, *lcchild;
+	u_int			 n, mainw, otherw, mainb, otherb, sx, sy;
+
+	layout_print_cell(w->layout_root, __func__, 1);
+
+	n = window_count_panes(w, 0);
+	if (n <= 1)
+		return;
+	n--;	/* take off stage pane */
+
+	sx = w->sx - 1;
+	layout_set_main_borders(w, 1, &mainb, &otherb);
+	if (sx > mainb + otherb)
+		sx -= mainb + otherb;
+	else
+		sx = 0;
+
+	/* Strip ~20% of usable width, at least PANE_MINIMUM. */
+	otherw = sx / 5;
+	if (otherw < PANE_MINIMUM)
+		otherw = PANE_MINIMUM;
+	if (otherw + PANE_MINIMUM > sx) {
+		if (sx <= PANE_MINIMUM + PANE_MINIMUM)
+			otherw = PANE_MINIMUM;
+		else
+			otherw = sx - PANE_MINIMUM;
+	}
+	mainw = sx - otherw;
+
+	mainw += mainb;
+	otherw += otherb;
+
+	sy = (n * (PANE_MINIMUM + 1)) - 1;
+	if (sy < w->sy)
+		sy = w->sy;
+
+	/* Active tiled pane is the stage; else first tiled. */
+	wpmain = w->active;
+	if (wpmain == NULL ||
+	    wpmain->layout_cell == NULL ||
+	    !layout_cell_is_tiled(wpmain->layout_cell))
+		wpmain = layout_set_first_tiled(w);
+	if (wpmain == NULL)
+		return;
+
+	layout_free(w, 1);
+	lcroot = w->layout_root = layout_create_cell(NULL);
+	layout_set_size(lcroot, mainw + otherw + 1, sy, 0, 0);
+	layout_make_node(lcroot, LAYOUT_LEFTRIGHT);
+
+	lcmain = wpmain->layout_cell;
+	lcmain->parent = lcroot;
+	layout_set_size(lcmain, mainw, sy, 0, 0);
+	TAILQ_INSERT_TAIL(&lcroot->cells, lcmain, entry);
+
+	if (n == 1) {
+		wp = TAILQ_FIRST(&w->panes);
+		while (wp != NULL &&
+		    (wp == wpmain ||
+		    !layout_cell_is_tiled(wp->layout_cell)))
+			wp = TAILQ_NEXT(wp, entry);
+		if (wp == NULL)
+			return;
+		TAILQ_INSERT_HEAD(&lcroot->cells, wp->layout_cell, entry);
+		wp->layout_cell->parent = lcroot;
+		layout_set_size(wp->layout_cell, otherw, sy, 0, 0);
+		layout_set_link_floating(w, lcroot);
+	} else {
+		lcother = layout_create_cell(lcroot);
+		layout_make_node(lcother, LAYOUT_TOPBOTTOM);
+		layout_set_size(lcother, otherw, sy, 0, 0);
+		TAILQ_INSERT_HEAD(&lcroot->cells, lcother, entry);
+
+		TAILQ_FOREACH(wp, &w->panes, entry) {
+			if (wp == wpmain)
+				continue;
+			lcchild = wp->layout_cell;
+			TAILQ_INSERT_TAIL(&lcother->cells, lcchild, entry);
+			lcchild->parent = lcother;
+			if (layout_cell_is_tiled(lcchild))
+				layout_set_size(lcchild, otherw, PANE_MINIMUM,
+				    0, 0);
+		}
+		layout_spread_cell(w, lcother);
+	}
+
 	layout_set_fix(w);
 
 	layout_print_cell(w->layout_root, __func__, 1);

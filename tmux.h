@@ -4107,6 +4107,8 @@ int		 layout_set_lookup(const char *);
 u_int		 layout_set_select(struct window *, u_int);
 u_int		 layout_set_next(struct window *);
 u_int		 layout_set_previous(struct window *);
+int		 layout_set_is_stage(struct window *);
+int		 layout_set_reapply_stage(struct window *);
 
 /* mode-tree.c */
 typedef void (*mode_tree_build_cb)(void *, struct sort_criteria *,

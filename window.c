@@ -75,6 +75,8 @@ static void	window_pane_free(struct window_pane *);
 static void	window_pane_scrollbar_timer(int, short, void *);
 static void	window_pane_full_size_offset(struct window_pane *, int *, int *,
 		    u_int *, u_int *);
+static struct window_pane *window_pane_stage_neighbour(struct window_pane *,
+		    int);
 
 RB_GENERATE(windows, window, entry, window_cmp);
 RB_GENERATE(winlinks, winlink, entry, winlink_cmp);
@@ -785,16 +787,18 @@ window_set_active_pane(struct window *w, struct window_pane *wp, int notify)
 	tty_update_window_offset(w);
 
 	/*
-	 * Unzooming changes every pane's geometry and needs a full window
-	 * redraw. Otherwise, only the previous and new active pane's border
-	 * and status appearance changed, so avoid redrawing unaffected pane
-	 * content.
+	 * Stage layout promotes the new active pane to the large cell and
+	 * redraws the whole window. Unzooming also needs a full redraw.
+	 * Otherwise only borders/status of the previous and new active pane
+	 * changed.
 	 */
-	if (unzoomed)
-		server_redraw_window(w);
-	else {
-		server_redraw_window_borders(w);
-		server_status_window(w);
+	if (!layout_set_reapply_stage(w)) {
+		if (unzoomed)
+			server_redraw_window(w);
+		else {
+			server_redraw_window_borders(w);
+			server_status_window(w);
+		}
 	}
 
 	if (notify)
@@ -2325,6 +2329,44 @@ window_pane_full_size_offset(struct window_pane *wp, int *xoff, int *yoff,
 }
 
 /*
+ * Next or previous tiled pane when using the stage layout. Spatial neighbours
+ * are useless: the active pane always fills the right column after promote.
+ */
+static struct window_pane *
+window_pane_stage_neighbour(struct window_pane *wp, int forward)
+{
+	struct window		*w = wp->window;
+	struct window_pane	*next, *first = NULL, *prev = NULL, *after = NULL;
+	int			 seen = 0;
+
+	if (!layout_set_is_stage(w))
+		return (NULL);
+
+	TAILQ_FOREACH(next, &w->panes, entry) {
+		if (window_pane_is_floating(next))
+			continue;
+		if (first == NULL)
+			first = next;
+		if (seen && after == NULL)
+			after = next;
+		if (next == wp)
+			seen = 1;
+		else if (!seen)
+			prev = next;
+	}
+	if (forward)
+		return (after != NULL ? after : first);
+	if (prev != NULL)
+		return (prev);
+	prev = NULL;
+	TAILQ_FOREACH(next, &w->panes, entry) {
+		if (!window_pane_is_floating(next))
+			prev = next;
+	}
+	return (prev);
+}
+
+/*
  * Find the pane directly above another. We build a list of those adjacent to
  * top edge and then choose the best.
  */
@@ -2339,6 +2381,8 @@ window_pane_find_up(struct window_pane *wp)
 
 	if (wp == NULL)
 		return (NULL);
+	if ((next = window_pane_stage_neighbour(wp, 0)) != NULL)
+		return (next);
 	w = wp->window;
 	status = window_get_pane_status(w);
 	gap = 1;
@@ -2403,6 +2447,8 @@ window_pane_find_down(struct window_pane *wp)
 
 	if (wp == NULL)
 		return (NULL);
+	if ((next = window_pane_stage_neighbour(wp, 1)) != NULL)
+		return (next);
 	w = wp->window;
 	status = window_get_pane_status(w);
 	gap = 1;
@@ -2467,6 +2513,8 @@ window_pane_find_left(struct window_pane *wp)
 
 	if (wp == NULL)
 		return (NULL);
+	if ((next = window_pane_stage_neighbour(wp, 0)) != NULL)
+		return (next);
 	w = wp->window;
 	gap = 1;
 	if (window_border_type_is_separate(w))
@@ -2522,6 +2570,8 @@ window_pane_find_right(struct window_pane *wp)
 
 	if (wp == NULL)
 		return (NULL);
+	if ((next = window_pane_stage_neighbour(wp, 1)) != NULL)
+		return (next);
 	w = wp->window;
 	gap = 1;
 	if (window_border_type_is_separate(w))

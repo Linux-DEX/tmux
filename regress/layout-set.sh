@@ -67,7 +67,8 @@ $TMUX set-option -w -t layouts:many main-pane-width 35% || exit 1
 $TMUX set-option -w -t layouts:many other-pane-width 20 || exit 1
 
 for name in even-horizontal even-vertical main-horizontal \
-    main-horizontal-mirrored main-vertical main-vertical-mirrored tiled; do
+    main-horizontal-mirrored main-vertical main-vertical-mirrored tiled \
+    stage; do
 	check_layout "$name"
 done
 
@@ -82,13 +83,13 @@ $TMUX select-layout -t layouts:many no-such-layout >/dev/null 2>&1 &&
 # aliases and select-layout flags share layout_set_next/previous.
 first=$(layout)
 i=0
-while [ "$i" -lt 7 ]; do
+while [ "$i" -lt 8 ]; do
 	$TMUX next-layout -t layouts:many || exit 1
 	i=$((i + 1))
 done
 [ "$(layout)" = "$first" ] || fail "next-layout did not wrap"
 i=0
-while [ "$i" -lt 7 ]; do
+while [ "$i" -lt 8 ]; do
 	$TMUX previous-layout -t layouts:many || exit 1
 	i=$((i + 1))
 done
@@ -111,7 +112,8 @@ $TMUX select-layout -t layouts:many -E || exit 1
 $TMUX new-window -d -t layouts: -n one 'exec sleep 100' || exit 1
 one=$($TMUX display-message -p -t layouts:one '#{window_layout}')
 for name in even-horizontal even-vertical main-horizontal \
-    main-horizontal-mirrored main-vertical main-vertical-mirrored tiled; do
+    main-horizontal-mirrored main-vertical main-vertical-mirrored tiled \
+    stage; do
 	$TMUX select-layout -t layouts:one "$name" || exit 1
 	[ "$($TMUX display-message -p -t layouts:one '#{window_layout}')" = "$one" ] ||
 		fail "$name changed a one-pane layout"
@@ -120,7 +122,8 @@ done
 # Force the minimum-size paths without requiring a terminal client.
 $TMUX resize-window -t layouts:many -x10 -y6 || exit 1
 for name in even-horizontal even-vertical main-horizontal \
-    main-horizontal-mirrored main-vertical main-vertical-mirrored tiled; do
+    main-horizontal-mirrored main-vertical main-vertical-mirrored tiled \
+    stage; do
 	$TMUX select-layout -t layouts:many "$name" || exit 1
 done
 
