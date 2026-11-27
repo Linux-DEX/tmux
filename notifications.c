@@ -41,11 +41,6 @@
 #define NOTIFICATION_BAR_CELLS 5
 #define NOTIFICATION_MIN_WIDTH 24
 
-/* Jump target kinds for an external alert: none, bell, pane exited. */
-#define NOTIFICATION_EXTERNAL_NONE 0
-#define NOTIFICATION_EXTERNAL_BELL 1
-#define NOTIFICATION_EXTERNAL_EXIT 2
-
 /* No pane was stored. Pane ids start at 0, so 0 is a real pane. */
 #define NOTIFICATION_NO_PANE ((u_int)-1)
 
@@ -59,17 +54,12 @@ static u_int		 notifications_count(struct client *);
 static void		 notifications_delete(struct client *,
 			     struct notification *);
 static void		 notifications_push(struct session *, struct window *,
-			     struct window_pane *, int, const char *, int);
-static void		 notifications_external(int, const char *);
-static void		 notifications_external_timer(__unused int,
-			     __unused short, void *);
+			     struct window_pane *, int, const char *);
 static void		 notifications_tick(__unused int, __unused short,
 			     __unused void *);
 static void		 notifications_expire(struct client *,
 			     struct timeval *);
 static void		 notifications_arm_timer(void);
-static char		*notifications_squote(const char *);
-static char		*notifications_ascript(const char *);
 static char		*notifications_escape(const char *, const char *);
 static char		*notifications_fit_text(const char *, u_int, u_int *);
 
@@ -190,139 +180,6 @@ notifications_expire(struct client *c, struct timeval *now)
 	}
 }
 
-/* Shell single quote a string for use inside a command. */
-static char *
-notifications_squote(const char *s)
-{
-	char	*out, *p;
-
-	p = out = xmalloc(4 * strlen(s) + 3);
-	*p++ = '\'';
-	while (*s != '\0') {
-		if (*s == '\'') {
-			*p++ = '\'';
-			*p++ = '\\';
-			*p++ = '\'';
-			*p++ = '\'';
-		} else
-			*p++ = *s;
-		s++;
-	}
-	*p++ = '\'';
-	*p = '\0';
-	return (out);
-}
-
-/* Escape a string for use inside an AppleScript double-quoted string. */
-static char *
-notifications_ascript(const char *s)
-{
-	char	*out, *p;
-	size_t	 n = strlen(s);
-
-	p = out = xmalloc(2 * n + 1);
-	while (*s != '\0') {
-		if (*s == '"' || *s == '\\')
-			*p++ = '\\';
-		*p++ = *s++;
-	}
-	*p = '\0';
-	return (out);
-}
-
-/*
- * Kick off an external alert: a sound and a desktop notification, at most
- * once every three seconds. The shell always runs from the event loop, so
- * alerts that arrive inside the SIGCHLD handler are safe too.
- */
-static void
-notifications_external(int which, const char *text)
-{
-	static struct timeval	last_alert = { 0, 0 };
-	struct timeval		now, tv;
-	char			*cmd, *sound, *notify, *quoted, *script;
-
-	if (!options_get_number(global_options, "notifications-sound") &&
-	    !options_get_number(global_options, "notifications-desktop"))
-		return;
-
-	gettimeofday(&now, NULL);
-	timersub(&now, &last_alert, &tv);
-	if (tv.tv_sec >= 0 && tv.tv_sec < 3)
-		return;
-
-	if (options_get_number(global_options, "notifications-sound")) {
-#ifdef __APPLE__
-		xasprintf(&sound, "afplay /System/Library/Sounds/%s.aiff "
-		    "2>/dev/null",
-		    which == NOTIFICATION_EXTERNAL_EXIT ? "Tink" : "Glass");
-#else
-		sound = xstrdup("(if command -v paplay >/dev/null; then paplay "
-		    "/usr/share/sounds/freedesktop/stereo/complete.oga; "
-		    "elif command -v pw-play >/dev/null; then pw-play "
-		    "/usr/share/sounds/freedesktop/stereo/complete.oga; "
-		    "fi) 2>/dev/null");
-#endif
-	} else
-		sound = xstrdup("");
-
-	if (options_get_number(global_options, "notifications-desktop")) {
-		/* Quote the message for the shell on both platforms. */
-#ifdef __APPLE__
-		script = notifications_ascript(text);
-		xasprintf(&quoted, "display notification \"%s\" with title "
-		    "\"tmux\"", script);
-		free(script);
-		script = quoted;
-#else
-		script = xstrdup(text);
-#endif
-		quoted = notifications_squote(script);
-		free(script);
-#ifdef __APPLE__
-		xasprintf(&notify, "osascript -e %s 2>/dev/null", quoted);
-#else
-		xasprintf(&notify, "notify-send tmux %s 2>/dev/null", quoted);
-#endif
-		free(quoted);
-	} else
-		notify = xstrdup("");
-	if (*sound != '\0' && *notify != '\0')
-		xasprintf(&cmd, "%s; %s", sound, notify);
-	else if (*sound != '\0')
-		cmd = xstrdup(sound);
-	else
-		cmd = xstrdup(notify);
-	free(sound);
-	free(notify);
-	if (*cmd == '\0') {
-		free(cmd);
-		return;
-	}
-
-	/* Deferred fork: alerts may arrive inside the SIGCHLD handler. */
-	timerclear(&tv);
-	if (event_once(-1, EV_TIMEOUT, notifications_external_timer, cmd,
-	    &tv) != 0) {
-		free(cmd);
-		return;
-	}
-	memcpy(&last_alert, &now, sizeof last_alert);
-}
-
-/* Run the prepared external alert command from the event loop. */
-static void
-notifications_external_timer(__unused int fd, __unused short events,
-    void *arg)
-{
-	char	*cmd = arg;
-
-	/* job_run keeps its own copy of the command string. */
-	job_run(cmd, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-	    0, -1, -1);
-	free(cmd);
-}
-
 /* Duration option for a severity. */
 static const char *
 notifications_duration_option(int severity)
@@ -343,12 +200,11 @@ notifications_duration_option(int severity)
  */
 static void
 notifications_push(struct session *s, struct window *w, struct window_pane *wp,
-    int severity, const char *text, int external)
+    int severity, const char *text)
 {
 	struct client		*c;
 	struct notification	*n, *n1;
 	struct timeval		 now, tv;
-	int			 pushed = 0;
 
 	if (severity < NOTIFICATION_INFO || severity > NOTIFICATION_ERROR)
 		severity = NOTIFICATION_INFO;
@@ -404,12 +260,9 @@ notifications_push(struct session *s, struct window *w, struct window_pane *wp,
 		TAILQ_INSERT_HEAD(&c->notifications, n, entry);
 		c->notification_revision++;
 		server_status_client(c);
-		pushed = 1;
 	}
 
 	notifications_arm_timer();
-	if (pushed && external != NOTIFICATION_EXTERNAL_NONE)
-		notifications_external(external, text);
 }
 
 /*
@@ -423,7 +276,7 @@ notifications_alert(struct session *s, struct window *w,
     struct window_pane *wp, int severity, int which, const char *text)
 {
 	struct client		*c;
-	int			 forward, external;
+	int			 forward;
 
 	if (!options_get_number(global_options, "notifications"))
 		return;
@@ -432,17 +285,14 @@ notifications_alert(struct session *s, struct window *w,
 	case NOTIFICATION_ALERT_BELL:
 		forward = options_get_number(global_options,
 		    "notifications-bell");
-		external = NOTIFICATION_EXTERNAL_BELL;
 		break;
 	case NOTIFICATION_ALERT_ACTIVITY:
 		forward = options_get_number(global_options,
 		    "notifications-activity");
-		external = NOTIFICATION_EXTERNAL_NONE;
 		break;
 	default:
 		forward = options_get_number(global_options,
 		    "notifications-silence");
-		external = NOTIFICATION_EXTERNAL_NONE;
 		break;
 	}
 
@@ -459,14 +309,10 @@ notifications_alert(struct session *s, struct window *w,
 	if (forward == NOTIFICATION_NOTHING)
 		return;
 
-	notifications_push(s, w, wp, severity, text, external);
+	notifications_push(s, w, wp, severity, text);
 }
 
-/*
- * A pane has exited: push a warning toast for it and play the exit sound.
- * Called from the SIGCHLD handler, so this only queues; the fork happens
- * from the event loop.
- */
+/* A pane has exited: push a warning toast for it. */
 void
 notifications_pane_exited(struct window_pane *wp)
 {
@@ -479,7 +325,7 @@ notifications_pane_exited(struct window_pane *wp)
 	xasprintf(&text, "Pane exited in %s", wp->window->name);
 	TAILQ_FOREACH(wl, &wp->window->winlinks, wentry)
 		notifications_push(wl->session, wp->window, wp,
-		    NOTIFICATION_WARNING, text, NOTIFICATION_EXTERNAL_EXIT);
+		    NOTIFICATION_WARNING, text);
 	free(text);
 }
 
