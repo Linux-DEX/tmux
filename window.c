@@ -2220,10 +2220,6 @@ window_pane_is_visible(struct window_pane *wp)
 {
 	if (wp->flags & PANE_LAYERHIDDEN)
 		return (0);
-	if ((wp->window->flags & WINDOW_STACKED) &&
-	    !window_pane_is_floating(wp) &&
-	    wp != wp->window->active)
-		return (0);
 	if (~wp->window->flags & WINDOW_ZOOMED)
 		return (1);
 	return (wp->layout_cell != NULL);

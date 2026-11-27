@@ -1308,7 +1308,6 @@ const struct options_table_entry options_table[] = {
 	  .scope = OPTIONS_TABLE_SESSION,
 	  .default_str = "#[bold]DEX#[nobold] #{session_name} "
 			 "#{?#{window_zoomed_flag},#[fg=themeyellow]Z #[default],}"
-			 "#{?#{window_stacked_flag},#[fg=thememagenta]stack #[default],}"
 			 "#{?#{pane_floating_flag},#[fg=themecyan]float #[default],}"
 			 "#{?#{pane_pinned_flag},#[fg=themeyellow]pin #[default],}",
 	  .text = "Contents of the left side of the status line."

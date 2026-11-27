@@ -16,7 +16,6 @@ This is the Linux-DEX fork of next-3.9. Flagship differences from upstream:
 	* Prefix+u toggles a floating scratch pane (non-modal; -s size preset)
 	* Prefix+U toggles the floating pane layer (hide/show; PTYs keep running)
 	* Prefix+= pins/unpins a floating pane (stays on top)
-	* Prefix+M-s selects the stacked layout; M-n / M-p cycle panes
 	* Prefix+F hint-jumps URLs/paths/hashes; Prefix+M-f opens the match
 	* Prefix+S / BTab fuzzy session picker; Tab fuzzy window picker
 	* Other-window bell + pane-exited: sound and desktop notification

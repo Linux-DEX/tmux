@@ -1,5 +1,5 @@
 #!/bin/sh
-# Minimal round-trip check for layout JSON v2 + float-layer / stacked.
+# Minimal round-trip check for layout JSON v2 + float-layer.
 # Uses a private socket so it does not touch a running server.
 set -eu
 
@@ -52,7 +52,5 @@ grep -q '"cwd"' "$LAYOUT" || die "missing cwd"
 "$TMUX" -L "$SOCK" new-pane -t check:win >/dev/null 2>&1 || true
 "$TMUX" -L "$SOCK" toggle-float-layer -t check:win >/dev/null \
 	|| die "toggle-float-layer failed"
-"$TMUX" -L "$SOCK" select-layout -t check:win stacked >/dev/null \
-	|| die "select-layout stacked failed"
 
-echo "OK: layout v2 round-trip, float-layer, pin-pane, stacked"
+echo "OK: layout v2 round-trip, float-layer, pin-pane"
